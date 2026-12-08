@@ -709,13 +709,17 @@ text_sensor:
       const float sf = id(bms${bms_id}_system_status_value).state;
       const uint8_t s = std::isnan(sf) ? 0 : (uint8_t) sf;
       if (std::isnan(sf)) return {};
-      add(s & 0x20, "CHG");
-      add(s & 0x08, "DCHG");
-      add(s & 0x02, "MOSFET_CHG");
-      add(s & 0x04, "MOSFET_DCHG");
-      add(s & 0x40, "AC_IN");
-      add(s & 0x10, "Charger inversed");
-      add(s & 0x80, "HEAT");
+      // System status (0x25) bit lookup, named like the JK BMS entities
+      static const struct { uint8_t mask; const char *text; } SYSTEM_STATUS[] = {
+        {0x02, "Charge MOSFET"},      // JK "charging" / Charge switch
+        {0x04, "Discharge MOSFET"},   // JK "discharging" / Discharge switch
+        {0x20, "Charging"},
+        {0x08, "Discharging"},
+        {0x40, "Charger connected"},
+        {0x10, "Charger reversed"},
+        {0x80, "Heating"},
+      };
+      for (const auto &b : SYSTEM_STATUS) add(s & b.mask, b.text);
       return out;
 
   # Warning flags 1 and 2
@@ -788,8 +792,8 @@ text_sensor:
       const float ff = id(bms${bms_id}_fault_status_value).state;
       const uint8_t f = std::isnan(ff) ? 0 : (uint8_t) ff;
       if (std::isnan(ff)) return {};
-      add(f & 0x01, "Charging MOSFET fault");
-      add(f & 0x02, "Discharging MOSFET fault");
+      add(f & 0x01, "Charge MOSFET fault");
+      add(f & 0x02, "Discharge MOSFET fault");
       add(f & 0x04, "Temperature sensor");
       add(f & 0x08, "Communication fault");
       add(f & 0x10, "Battery cell fault");
