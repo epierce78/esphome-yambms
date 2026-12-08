@@ -1,0 +1,50 @@
+# Updated : 2026.12.08
+# Version : 1.0.0
+# GitHub  : https://github.com/Sleeper85/esphome-yambms
+
+# YamBMS ( Yet another multi-BMS Merging Solution )
+
+# This YAML is free software: you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation, either version 3
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+# See the GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <http://www.gnu.org/licenses/gpl.html>.
+
+# +------------------------------------------------------------------------------+
+# | PACE BMS, "paceic" ASCII protocol (version 0x25), one pack
+# | Requires 'bms_combine_PACE_RS485_paceic.yaml' to be included once.
+# |
+# | vars :
+# |   bms_id                   YamBMS BMS number
+# |   bms_name                 prefix for the entities
+# |   bms_status_led_id        optional
+# |   pace_address             DIP address of this pack, default = bms_id
+# |   pace_master_address      DIP address of the master pack, default '1'
+# |   pace_cell_ovp            default '3.65' V  \
+# |   pace_cell_uvp            default '2.50' V   | initial values of the config
+# |   pace_balance_trigger_v   default '3.40' V   | numbers, adjustable in HA
+# |   pace_max_charge_a        default '100' A    | (slave packs cannot report
+# |   pace_max_discharge_a     default '100' A   /   their settings)
+# |   pace_offline_timeout     default '30' s, no data for this long = offline
+# |
+# | The pack whose pace_address equals pace_master_address (default 1) is the master,
+# | the other packs are read through it.
+# +------------------------------------------------------------------------------+
+
+packages:
+  pace_component: !include
+    file: bms_PACE_RS485_paceic_${'master' if ((pace_address | default(bms_id) | int) == (pace_master_address | default(1) | int)) else 'slave'}.yaml
+    vars:
+      pace_address: ${pace_address | default(bms_id)}
+  bms_combine: !include
+    file: bms_combine.yaml
+    vars:
+      bms_model: "PACE"
+      bms_protocol: "RS485"
