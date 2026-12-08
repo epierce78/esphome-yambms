@@ -47,7 +47,7 @@ external_components:
       ref: ${pace_component_ref | default('claude/project-thread-2t1o40')}
       path: components
     components: [ pace_paceic ]
-    refresh: 1h
+    refresh: always
 
 packages:
   pace_uart: !include
