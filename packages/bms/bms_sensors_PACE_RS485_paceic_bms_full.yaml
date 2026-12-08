@@ -309,9 +309,11 @@ sensor:
       name: "fault status"
     warning_status_1:
       device_id: bms_${bms_id}
+      id: bms${bms_id}_warning_status_value_1
       name: "warning status 1"
     warning_status_2:
       device_id: bms_${bms_id}
+      id: bms${bms_id}_warning_status_value_2
       name: "warning status 2"
 
   # +--------------------------------------+
@@ -490,3 +492,110 @@ number:
     step: 1
     unit_of_measurement: A
     mode: box
+
+# +--------------------------------------+
+# | Status text (same names as the       |
+# | PACE Modbus package, for dashboards) |
+# +--------------------------------------+
+
+text_sensor:
+  # System status flags
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "status"
+    update_interval: ${bms_update_interval}
+    lambda: |-
+      std::string out;
+      auto add = [&](bool on, const char *text) { if (on) { if (!out.empty()) out += ";"; out += text; } };
+      const float sf = id(bms${bms_id}_system_status_value).state;
+      const uint8_t s = std::isnan(sf) ? 0 : (uint8_t) sf;
+      if (std::isnan(sf)) return {};
+      add(s & 0x20, "CHG");
+      add(s & 0x08, "DCHG");
+      add(s & 0x02, "MOSFET_CHG");
+      add(s & 0x04, "MOSFET_DCHG");
+      add(s & 0x40, "AC_IN");
+      add(s & 0x10, "Charger inversed");
+      add(s & 0x80, "HEAT");
+      return out;
+
+  # Warning flags 1 and 2
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "warnings"
+    update_interval: ${bms_update_interval}
+    lambda: |-
+      std::string out;
+      auto add = [&](bool on, const char *text) { if (on) { if (!out.empty()) out += ";"; out += text; } };
+      const float w1f = id(bms${bms_id}_warning_status_value_1).state;
+      const uint8_t w1 = std::isnan(w1f) ? 0 : (uint8_t) w1f;
+      const float w2f = id(bms${bms_id}_warning_status_value_2).state;
+      const uint8_t w2 = std::isnan(w2f) ? 0 : (uint8_t) w2f;
+      if (std::isnan(w1f) && std::isnan(w2f)) return {};
+      add(w1 & 0x01, "Cell overvoltage");
+      add(w1 & 0x02, "Cell undervoltage");
+      add(w1 & 0x04, "Pack overvoltage");
+      add(w1 & 0x08, "Pack undervoltage");
+      add(w1 & 0x10, "Charging overcurrent");
+      add(w1 & 0x20, "Discharging overcurrent");
+      add(w2 & 0x01, "Charging overtemperature");
+      add(w2 & 0x02, "Discharging overtemperature");
+      add(w2 & 0x04, "Charging undertemperature");
+      add(w2 & 0x08, "Discharging undertemperature");
+      add(w2 & 0x10, "Environment overtemperature");
+      add(w2 & 0x20, "Environment undertemperature");
+      add(w2 & 0x40, "MOSFET overtemperature");
+      add(w2 & 0x80, "Low state of charge");
+      return out;
+
+  # Protection flags 1 and 2
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "protections"
+    update_interval: ${bms_update_interval}
+    lambda: |-
+      std::string out;
+      auto add = [&](bool on, const char *text) { if (on) { if (!out.empty()) out += ";"; out += text; } };
+      const float p1f = id(bms${bms_id}_protection_status_value_1).state;
+      const uint8_t p1 = std::isnan(p1f) ? 0 : (uint8_t) p1f;
+      const float p2f = id(bms${bms_id}_protection_status_value_2).state;
+      const uint8_t p2 = std::isnan(p2f) ? 0 : (uint8_t) p2f;
+      if (std::isnan(p1f) && std::isnan(p2f)) return {};
+      add(p1 & 0x01, "Cell overvoltage");
+      add(p1 & 0x02, "Cell undervoltage");
+      add(p1 & 0x04, "Pack overvoltage");
+      add(p1 & 0x08, "Pack undervoltage");
+      add(p1 & 0x10, "Charging overcurrent");
+      add(p1 & 0x20, "Discharging overcurrent");
+      add(p1 & 0x40, "Short circuit");
+      add(p1 & 0x80, "Charging overvoltage");
+      add(p2 & 0x01, "Charging overtemperature");
+      add(p2 & 0x02, "Discharging overtemperature");
+      add(p2 & 0x04, "Charging undertemperature");
+      add(p2 & 0x08, "Discharging undertemperature");
+      add(p2 & 0x10, "MOSFET overtemperature");
+      add(p2 & 0x20, "Environment overtemperature");
+      add(p2 & 0x40, "Environment undertemperature");
+      add(p2 & 0x80, "Battery Full");
+      return out;
+
+  # Fault flags
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "faults"
+    update_interval: ${bms_update_interval}
+    lambda: |-
+      std::string out;
+      auto add = [&](bool on, const char *text) { if (on) { if (!out.empty()) out += ";"; out += text; } };
+      const float ff = id(bms${bms_id}_fault_status_value).state;
+      const uint8_t f = std::isnan(ff) ? 0 : (uint8_t) ff;
+      if (std::isnan(ff)) return {};
+      add(f & 0x01, "Charging MOSFET fault");
+      add(f & 0x02, "Discharging MOSFET fault");
+      add(f & 0x04, "Temperature sensor");
+      add(f & 0x08, "Communication fault");
+      add(f & 0x10, "Battery cell fault");
+      add(f & 0x20, "Front end sampling communication fault");
+      add(f & 0x40, "CCB fault");
+      add(f & 0x80, "Heater fault");
+      return out;
