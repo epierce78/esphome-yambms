@@ -1,5 +1,5 @@
 # Updated : 2026.12.08
-# Version : 1.0.0
+# Version : 2.0.0
 # GitHub  : https://github.com/Sleeper85/esphome-yambms
 
 # YamBMS ( Yet another multi-BMS Merging Solution )
@@ -18,48 +18,46 @@
 # along with this program. If not, see <http://www.gnu.org/licenses/gpl.html>.
 
 # +------------------------------------------------------------------------------+
-# | PACE BMS, "paceic" ASCII protocol (version 0x25), bus / master setup
+# | PACE BMS, "paceic" ASCII protocol version 0x25 (not Modbus), bus setup
+# | Frames look like '~25024642E00202FD2E'.
 # |
-# | For PACE packs that do NOT speak Modbus. Frames look like '~25014642E00201FD..'
-# | Uses the pace_bms component from https://github.com/nkinnan/esphome-pace-bms
-# |
-# | The ESP32 talks to ONE pack, the master (DIP address 1 by default), through its
-# | PC port (the port PbmsTools uses, RS232 or RS485). The master relays the request
-# | to the slave packs over the PACE link bus and returns the data for all packs.
-# | Do not connect the ESP32 to the pack-to-pack link bus: the master already
-# | drives that bus and the ESP32 would be a second master.
+# | The ESP32 is the ONLY master on the PACE pack-to-pack RS485 link bus (RS485B)
+# | and polls every pack directly, one after the other (analog + status data).
+# | No pack may act as master : set the pack DIP addresses to 2, 3, 4 ... and never
+# | to the master address (1), then reset each pack. If a pack is still master,
+# | the log shows "Request from another master seen on the bus".
 # |
 # | Include this file once, then one 'bms_combine_PACE_RS485_paceic_bms_full.yaml'
 # | per pack.
 # |
 # | vars :
 # |   pace_uart_id             (required) ESP UART, e.g. 'uart_esp_2'
-# |   pace_baud_rate           default '9600' (must match the PbmsTools setting)
-# |   pace_pack_count          default '1'    (sizes buffers and timeout)
-# |   pace_update_interval     default '5s'
-# |   pace_slave_query_mode    default 'BROADCAST' ('BROADCAST' or 'RELAY')
+# |   pace_baud_rate           default '9600' (must match the packs)
+# |   pace_update_interval     default '5s' (all packs are read once per interval)
+# |   pace_response_timeout    default '1000ms'
+# |   pace_component_ref       git ref of the pace_paceic component, default
+# |                            'claude/project-thread-2t1o40'
 # |   uart_flow_control_pin    optional, RS485 DE/RE pin (omit for auto-direction modules)
 # +------------------------------------------------------------------------------+
-
-substitutions:
-  # Global substitutions read by the per-pack files
-  pace_paceic_uart_id: '${pace_uart_id}'
-  pace_paceic_update_interval: '${pace_update_interval | default("5s")}'
-  pace_paceic_slave_query_mode: '${pace_slave_query_mode | default("BROADCAST")}'
-  # Broadcast answers hold every pack : 256 bytes and 2s per pack
-  pace_paceic_rx_buffer_size: '${256 * (pace_pack_count | default(1) | int)}'
-  pace_paceic_response_timeout: '${2000 * (pace_pack_count | default(1) | int)}ms'
 
 external_components:
   - source:
       type: git
-      url: https://github.com/nkinnan/esphome-pace-bms
-      ref: 49985c491a0fc200d39d9867053a9a30a4e33d7f
-    components: [ pace_bms ]
+      url: https://github.com/epierce78/esphome-yambms
+      ref: ${pace_component_ref | default('claude/project-thread-2t1o40')}
+      path: components
+    components: [ pace_paceic ]
+    refresh: 1h
 
 packages:
   pace_uart: !include
     file: ../board/board_options_itf_${pace_uart_id}.yaml
     vars:
       uart_baud_rate: ${pace_baud_rate | default(9600)}
-      uart_rx_buffer_size: ${256 * (pace_pack_count | default(1) | int)}
+
+pace_paceic:
+  - id: pace_paceic_bus
+    uart_id: ${pace_uart_id}
+    update_interval: ${pace_update_interval | default('5s')}
+    response_timeout: ${pace_response_timeout | default('1000ms')}
+    request_throttle: 100ms
