@@ -27,6 +27,9 @@
 # |   bms_status_led_id        optional
 # |   pace_address             DIP address of this pack, default = bms_id
 # |   pace_master_address      DIP address of the master pack, default '1'
+# |   pace_protocol            '0x25' (default, PbmsTools port) or 'pylon'
+# |                            ('pylon' = RS485A set to PYLON in PbmsTools, one pack per UART)
+# |   pace_pylon_version       PYLON frame version, default '0x20'
 # |   pace_cell_ovp            default '3.65' V  \
 # |   pace_cell_uvp            default '2.50' V   | initial values of the config
 # |   pace_balance_trigger_v   default '3.40' V   | numbers, adjustable in HA
@@ -40,9 +43,10 @@
 
 packages:
   pace_component: !include
-    file: bms_PACE_RS485_paceic_${'master' if ((pace_address | default(bms_id) | int) == (pace_master_address | default(1) | int)) else 'slave'}.yaml
+    file: bms_PACE_RS485_paceic_${'pylon' if (pace_protocol | default('0x25')) == 'pylon' else ('master' if ((pace_address | default(bms_id) | int) == (pace_master_address | default(1) | int)) else 'slave')}.yaml
     vars:
       pace_address: ${pace_address | default(bms_id)}
+      pace_pylon_version: ${pace_pylon_version | default('0x20')}
   bms_combine: !include
     file: bms_combine.yaml
     vars:

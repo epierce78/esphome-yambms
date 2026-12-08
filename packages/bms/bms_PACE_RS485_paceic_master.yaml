@@ -17,3 +17,4 @@ packages:
     file: bms_sensors_PACE_RS485_paceic_bms_full.yaml
     vars:
       pace_bms_component_id: pace_bms_master
+      pace_status_set: '0x25'

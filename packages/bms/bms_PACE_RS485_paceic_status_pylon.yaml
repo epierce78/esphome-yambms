@@ -1,0 +1,106 @@
+# YamBMS : PACE paceic, protocol 0x20 PYLON variant status flags (charge/discharge allowed, errors)
+# Included by bms_sensors_PACE_RS485_paceic_bms_full.yaml
+# PYLON status bits, see https://github.com/nkinnan/esphome-pace-bms (Paceic Version 20 RAW Status Values: PYLON variant)
+
+binary_sensor:
+  # Status 2 bit 1 : charge MOSFET on
+  - platform: template
+    id: bms${bms_id}_charging_allowed
+    device_id: bms_${bms_id}
+    name: "charging"
+    lambda: |-
+      const float v = id(bms${bms_id}_status2_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x02) != 0;
+
+  # Status 2 bit 2 : discharge MOSFET on
+  - platform: template
+    id: bms${bms_id}_discharging_allowed
+    device_id: bms_${bms_id}
+    name: "discharging"
+    lambda: |-
+      const float v = id(bms${bms_id}_status2_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x04) != 0;
+
+  # Status 3 bit 7 : charging
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "charging operation"
+    lambda: |-
+      const float v = id(bms${bms_id}_status3_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x80) != 0;
+
+  # Status 3 bit 6 : discharging
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "discharging operation"
+    lambda: |-
+      const float v = id(bms${bms_id}_status3_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x40) != 0;
+
+  # The PYLON variant does not report cell balancing
+  - platform: template
+    id: bms${bms_id}_bms_equalizing
+    device_id: bms_${bms_id}
+    lambda: return false;
+
+sensor:
+  - platform: pace_bms
+    pace_bms_id: ${pace_bms_component_id}
+    device_id: bms_${bms_id}
+    status1_value:
+      id: bms${bms_id}_status1_value
+      name: "status 1 (protection)"
+    status2_value:
+      id: bms${bms_id}_status2_value
+      name: "status 2 (mosfets)"
+    status3_value:
+      id: bms${bms_id}_status3_value
+      name: "status 3 (system)"
+    status4_value:
+      id: bms${bms_id}_status4_value
+      name: "status 4 (cell 1-8 fault)"
+    status5_value:
+      id: bms${bms_id}_status5_value
+      name: "status 5 (cell 9-16 fault)"
+
+  # +--------------------------------------+
+  # | YamBMS Errors Bitmask (16bit)        |
+  # +--------------------------------------+
+  # PYLON status 1 :
+  #   bit 0 pack overvoltage -> 0x0002, bit 1 cell undervoltage -> 0x0004,
+  #   bit 2 charge overcurrent -> 0x0100, bit 4 discharge overcurrent -> 0x0080,
+  #   bit 5 discharge temperature -> 0x0008, bit 6 charge temperature -> 0x0020,
+  #   bit 7 pack undervoltage -> 0x0004
+  # PYLON status 4 / 5 : any cell fault -> 0x0800 (BMS internal alarm)
+  - platform: template
+    id: bms${bms_id}_yambms_errors_bitmask
+    device_id: bms_${bms_id}
+    name: "YamBMS Errors Bitmask"
+    update_interval: ${bms_update_interval}
+    accuracy_decimals: 0
+    icon: mdi:alert-circle-outline
+    filters:
+      - or:
+        - throttle: 10s
+        - delta: 1
+    lambda: |-
+      const float s1f = id(bms${bms_id}_status1_value).state;
+      const float s4f = id(bms${bms_id}_status4_value).state;
+      const float s5f = id(bms${bms_id}_status5_value).state;
+      const uint8_t s1 = std::isnan(s1f) ? 0 : (uint8_t) s1f;
+      const uint8_t s4 = std::isnan(s4f) ? 0 : (uint8_t) s4f;
+      const uint8_t s5 = std::isnan(s5f) ? 0 : (uint8_t) s5f;
+      uint16_t mask = 0;
+      if (s1 & 0x01) mask |= 0x0002;
+      if (s1 & 0x02) mask |= 0x0004;
+      if (s1 & 0x04) mask |= 0x0100;
+      if (s1 & 0x10) mask |= 0x0080;
+      if (s1 & 0x20) mask |= 0x0008;
+      if (s1 & 0x40) mask |= 0x0020;
+      if (s1 & 0x80) mask |= 0x0004;
+      if (s4 != 0 || s5 != 0) mask |= 0x0800;
+      return mask;
