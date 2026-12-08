@@ -126,6 +126,43 @@ binary_sensor:
       if (std::isnan(v)) return {};
       return ((uint16_t) v) != 0;
 
+  # Configuration status (0x25) : switches as set in PbmsTools
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "setting buzzer alarm"
+    entity_category: diagnostic
+    lambda: |-
+      const float v = id(bms${bms_id}_configuration_status_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x01) != 0;
+
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "setting LED alarm"
+    entity_category: diagnostic
+    lambda: |-
+      const float v = id(bms${bms_id}_configuration_status_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x20) != 0;
+
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "setting charge current limiter"
+    entity_category: diagnostic
+    lambda: |-
+      const float v = id(bms${bms_id}_configuration_status_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x10) != 0;
+
+  - platform: template
+    device_id: bms_${bms_id}
+    name: "setting charge current limiter low gear"
+    entity_category: diagnostic
+    lambda: |-
+      const float v = id(bms${bms_id}_configuration_status_value).state;
+      if (std::isnan(v)) return {};
+      return ((uint8_t) v & 0x08) != 0;
+
 # +--------------------------------------+
 # | BMS values (pace_paceic component)   |
 # +--------------------------------------+
@@ -290,6 +327,7 @@ sensor:
       name: "system status"
     configuration_status:
       device_id: bms_${bms_id}
+      id: bms${bms_id}_configuration_status_value
       name: "configuration status"
     balancing_status:
       device_id: bms_${bms_id}
@@ -319,6 +357,167 @@ sensor:
   # +--------------------------------------+
   # | Calculated sensors                   |
   # +--------------------------------------+
+
+    # Pack settings (read only, refreshed one group per poll cycle)
+    cell_ov_alarm:
+      device_id: bms_${bms_id}
+      name: "setting cell overvoltage alarm"
+    cell_ov_protection:
+      device_id: bms_${bms_id}
+      name: "setting cell overvoltage protection"
+    cell_ov_release:
+      device_id: bms_${bms_id}
+      name: "setting cell overvoltage release"
+    cell_ov_delay:
+      device_id: bms_${bms_id}
+      name: "setting cell overvoltage delay"
+    pack_ov_alarm:
+      device_id: bms_${bms_id}
+      name: "setting pack overvoltage alarm"
+    pack_ov_protection:
+      device_id: bms_${bms_id}
+      name: "setting pack overvoltage protection"
+    pack_ov_release:
+      device_id: bms_${bms_id}
+      name: "setting pack overvoltage release"
+    pack_ov_delay:
+      device_id: bms_${bms_id}
+      name: "setting pack overvoltage delay"
+    cell_uv_alarm:
+      device_id: bms_${bms_id}
+      name: "setting cell undervoltage alarm"
+    cell_uv_protection:
+      device_id: bms_${bms_id}
+      name: "setting cell undervoltage protection"
+    cell_uv_release:
+      device_id: bms_${bms_id}
+      name: "setting cell undervoltage release"
+    cell_uv_delay:
+      device_id: bms_${bms_id}
+      name: "setting cell undervoltage delay"
+    pack_uv_alarm:
+      device_id: bms_${bms_id}
+      name: "setting pack undervoltage alarm"
+    pack_uv_protection:
+      device_id: bms_${bms_id}
+      name: "setting pack undervoltage protection"
+    pack_uv_release:
+      device_id: bms_${bms_id}
+      name: "setting pack undervoltage release"
+    pack_uv_delay:
+      device_id: bms_${bms_id}
+      name: "setting pack undervoltage delay"
+    charge_oc_alarm:
+      device_id: bms_${bms_id}
+      name: "setting charge overcurrent alarm"
+    charge_oc_protection:
+      device_id: bms_${bms_id}
+      name: "setting charge overcurrent protection"
+    charge_oc_delay:
+      device_id: bms_${bms_id}
+      name: "setting charge overcurrent delay"
+    discharge_oc1_alarm:
+      device_id: bms_${bms_id}
+      name: "setting discharge overcurrent 1 alarm"
+    discharge_oc1_protection:
+      device_id: bms_${bms_id}
+      name: "setting discharge overcurrent 1 protection"
+    discharge_oc1_delay:
+      device_id: bms_${bms_id}
+      name: "setting discharge overcurrent 1 delay"
+    discharge_oc2_protection:
+      device_id: bms_${bms_id}
+      name: "setting discharge overcurrent 2 protection"
+    discharge_oc2_delay:
+      device_id: bms_${bms_id}
+      name: "setting discharge overcurrent 2 delay"
+    short_circuit_delay:
+      device_id: bms_${bms_id}
+      name: "setting short circuit delay"
+    balance_threshold:
+      device_id: bms_${bms_id}
+      name: "setting balance threshold"
+    balance_delta:
+      device_id: bms_${bms_id}
+      name: "setting balance delta"
+    sleep_cell_voltage:
+      device_id: bms_${bms_id}
+      name: "setting sleep cell voltage"
+    sleep_delay:
+      device_id: bms_${bms_id}
+      name: "setting sleep delay"
+    full_charge_voltage:
+      device_id: bms_${bms_id}
+      name: "setting full charge voltage"
+    full_charge_current:
+      device_id: bms_${bms_id}
+      name: "setting full charge current"
+    low_soc_alarm:
+      device_id: bms_${bms_id}
+      name: "setting low SoC alarm"
+    charge_ot_alarm:
+      device_id: bms_${bms_id}
+      name: "setting charge overtemperature alarm"
+    charge_ot_protection:
+      device_id: bms_${bms_id}
+      name: "setting charge overtemperature protection"
+    charge_ot_release:
+      device_id: bms_${bms_id}
+      name: "setting charge overtemperature release"
+    discharge_ot_alarm:
+      device_id: bms_${bms_id}
+      name: "setting discharge overtemperature alarm"
+    discharge_ot_protection:
+      device_id: bms_${bms_id}
+      name: "setting discharge overtemperature protection"
+    discharge_ot_release:
+      device_id: bms_${bms_id}
+      name: "setting discharge overtemperature release"
+    charge_ut_alarm:
+      device_id: bms_${bms_id}
+      name: "setting charge undertemperature alarm"
+    charge_ut_protection:
+      device_id: bms_${bms_id}
+      name: "setting charge undertemperature protection"
+    charge_ut_release:
+      device_id: bms_${bms_id}
+      name: "setting charge undertemperature release"
+    discharge_ut_alarm:
+      device_id: bms_${bms_id}
+      name: "setting discharge undertemperature alarm"
+    discharge_ut_protection:
+      device_id: bms_${bms_id}
+      name: "setting discharge undertemperature protection"
+    discharge_ut_release:
+      device_id: bms_${bms_id}
+      name: "setting discharge undertemperature release"
+    mosfet_ot_alarm:
+      device_id: bms_${bms_id}
+      name: "setting mosfet overtemperature alarm"
+    mosfet_ot_protection:
+      device_id: bms_${bms_id}
+      name: "setting mosfet overtemperature protection"
+    mosfet_ot_release:
+      device_id: bms_${bms_id}
+      name: "setting mosfet overtemperature release"
+    environment_ut_alarm:
+      device_id: bms_${bms_id}
+      name: "setting environment undertemperature alarm"
+    environment_ut_protection:
+      device_id: bms_${bms_id}
+      name: "setting environment undertemperature protection"
+    environment_ut_release:
+      device_id: bms_${bms_id}
+      name: "setting environment undertemperature release"
+    environment_ot_alarm:
+      device_id: bms_${bms_id}
+      name: "setting environment overtemperature alarm"
+    environment_ot_protection:
+      device_id: bms_${bms_id}
+      name: "setting environment overtemperature protection"
+    environment_ot_release:
+      device_id: bms_${bms_id}
+      name: "setting environment overtemperature release"
 
   # Charging Power
   - platform: template

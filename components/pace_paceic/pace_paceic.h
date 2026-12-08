@@ -12,6 +12,7 @@
 #include "esphome/core/hal.h"
 #include "esphome/components/uart/uart.h"
 #include "esphome/components/sensor/sensor.h"
+#include "pace_paceic_settings.h"
 
 namespace esphome {
 namespace pace_paceic {
@@ -51,6 +52,9 @@ enum PaceSensorType : uint8_t {
   SENSOR_CELL_VOLTAGE_LAST = SENSOR_CELL_VOLTAGE_FIRST + MAX_CELLS - 1,
   SENSOR_TEMPERATURE_FIRST,
   SENSOR_TEMPERATURE_LAST = SENSOR_TEMPERATURE_FIRST + MAX_TEMPS - 1,
+  // settings, see pace_paceic_settings.h
+  SENSOR_SETTING_FIRST,
+  SENSOR_SETTING_LAST = SENSOR_SETTING_FIRST + SETTING_COUNT - 1,
   SENSOR_COUNT
 };
 
@@ -58,6 +62,8 @@ struct PacePack {
   uint8_t address;
   sensor::Sensor *sensors[SENSOR_COUNT]{};
   uint32_t errors{0};
+  bool has_settings{false};
+  uint8_t next_setting_command{0};
 };
 
 class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
@@ -87,6 +93,7 @@ class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
   void finish_request_();
   void handle_analog_(PacePack *pack, const uint8_t *info, size_t len);
   void handle_status_(PacePack *pack, const uint8_t *info, size_t len);
+  void handle_setting_(PacePack *pack, uint8_t cid2, const uint8_t *info, size_t len);
   void publish_(PacePack *pack, uint8_t type, float value);
 
   uint8_t protocol_version_{0x25};

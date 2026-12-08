@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome {
@@ -13,7 +14,6 @@ static const char *const TAG = "pace_paceic";
 static const uint8_t CID1_BATTERY = 0x46;
 static const uint8_t CID2_ANALOG = 0x42;
 static const uint8_t CID2_STATUS = 0x44;
-static const uint8_t CID2_MASTER_SCAN = 0x90;
 static const size_t RX_MAX = 512;
 
 static int hex_nibble(uint8_t c) {
@@ -62,7 +62,10 @@ static uint16_t be16(const uint8_t *p) { return (uint16_t(p[0]) << 8) | p[1]; }
 void PacePaceicComponent::add_sensor(uint8_t address, uint8_t type, sensor::Sensor *sens) {
   if (type >= SENSOR_COUNT)
     return;
-  this->get_pack_(address)->sensors[type] = sens;
+  PacePack *pack = this->get_pack_(address);
+  pack->sensors[type] = sens;
+  if (type >= SENSOR_SETTING_FIRST && type <= SENSOR_SETTING_LAST)
+    pack->has_settings = true;
 }
 
 PacePack *PacePaceicComponent::get_pack_(uint8_t address) {
@@ -102,6 +105,11 @@ void PacePaceicComponent::update() {
   for (auto *pack : this->packs_) {
     this->queue_.push_back({pack->address, CID2_ANALOG});
     this->queue_.push_back({pack->address, CID2_STATUS});
+    // Settings change rarely : one settings command per pack and per cycle, round robin
+    if (pack->has_settings) {
+      this->queue_.push_back({pack->address, SETTING_COMMANDS[pack->next_setting_command]});
+      pack->next_setting_command = (pack->next_setting_command + 1) % SETTING_COMMAND_COUNT;
+    }
   }
 }
 
@@ -113,8 +121,14 @@ void PacePaceicComponent::send_request_(const Request &req) {
   append_hex(frame, req.address, 2);
   append_hex(frame, CID1_BATTERY, 2);
   append_hex(frame, req.cid2, 2);
-  append_hex(frame, length_field(2), 4);
-  append_hex(frame, req.address, 2);
+  if (req.cid2 == CID2_ANALOG || req.cid2 == CID2_STATUS) {
+    // INFO = pack address
+    append_hex(frame, length_field(2), 4);
+    append_hex(frame, req.address, 2);
+  } else {
+    // settings reads carry no INFO
+    append_hex(frame, length_field(0), 4);
+  }
   append_hex(frame, frame_checksum(frame.data() + 1, frame.size() - 1), 4);
   frame.push_back('\r');
   this->last_request_ = frame;
@@ -214,7 +228,7 @@ void PacePaceicComponent::handle_frame_() {
              (const char *) f.data());
     return;
   }
-  if (rtn == CID2_MASTER_SCAN || rtn == CID2_ANALOG || rtn == CID2_STATUS) {
+  if (rtn >= 0x40) {
     ESP_LOGW(TAG, "Request from another master seen on the bus (address %d, command 0x%02X). "
                   "Make sure no pack is set to the master DIP address.",
              adr, rtn);
@@ -253,6 +267,8 @@ void PacePaceicComponent::handle_frame_() {
     this->handle_analog_(pack, info.data(), info.size());
   else if (this->current_.cid2 == CID2_STATUS)
     this->handle_status_(pack, info.data(), info.size());
+  else
+    this->handle_setting_(pack, this->current_.cid2, info.data(), info.size());
   this->finish_request_();
 }
 
@@ -382,6 +398,44 @@ void PacePaceicComponent::handle_status_(PacePack *pack, const uint8_t *p, size_
   this->publish_(pack, SENSOR_BALANCING_STATUS, be16(p + pos + 5));
   this->publish_(pack, SENSOR_WARNING_STATUS_1, p[pos + 7]);
   this->publish_(pack, SENSOR_WARNING_STATUS_2, p[pos + 8]);
+}
+
+// Settings payloads, layout in pace_paceic_settings.h
+void PacePaceicComponent::handle_setting_(PacePack *pack, uint8_t cid2, const uint8_t *p, size_t len) {
+  ESP_LOGD(TAG, "Pack %u: settings 0x%02X payload %s", pack->address, cid2, format_hex(p, len).c_str());
+  for (uint8_t i = 0; i < SETTING_COUNT; i++) {
+    const SettingField &field = SETTING_FIELDS[i];
+    if (field.cid2 != cid2)
+      continue;
+    if (field.offset + field.size > len) {
+      ESP_LOGW(TAG, "Pack %u: settings 0x%02X payload too short (%u bytes)", pack->address, cid2, (unsigned) len);
+      return;
+    }
+    const uint8_t *v = p + field.offset;
+    uint16_t raw = field.size == 2 ? be16(v) : v[0];
+    float value;
+    switch (field.decode) {
+      case DECODE_MILLI:
+        value = raw * 0.001f;
+        break;
+      case DECODE_DECI:
+        value = raw * 0.1f;
+        break;
+      case DECODE_X25:
+        value = raw * 25.0f;
+        break;
+      case DECODE_NEG:
+        value = std::fabs((float) (int16_t) raw);
+        break;
+      case DECODE_TEMP:
+        value = ((int) raw - 2730) * 0.1f;
+        break;
+      default:
+        value = raw;
+        break;
+    }
+    this->publish_(pack, SENSOR_SETTING_FIRST + i, value);
+  }
 }
 
 }  // namespace pace_paceic
