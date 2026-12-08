@@ -5,6 +5,8 @@
 // The ESP is the only master on the bus and polls each registered pack address.
 
 #include <cstdint>
+#include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -58,9 +60,27 @@ enum PaceSensorType : uint8_t {
   SENSOR_COUNT
 };
 
+// Writable on/off settings (switch platform)
+enum PaceSwitchType : uint8_t {
+  SWITCH_BUZZER = 0,
+  SWITCH_LED_ALARM,
+  SWITCH_CHARGE_CURRENT_LIMITER,
+  SWITCH_LOW_GEAR,
+  SWITCH_CHARGE_MOSFET,
+  SWITCH_DISCHARGE_MOSFET,
+  SWITCH_COUNT
+};
+
+using SettingListener = std::function<void(float)>;
+using SwitchListener = std::function<void(bool)>;
+
 struct PacePack {
   uint8_t address;
   sensor::Sensor *sensors[SENSOR_COUNT]{};
+  std::vector<SettingListener> setting_listeners[SETTING_COUNT];
+  std::vector<SwitchListener> switch_listeners[SWITCH_COUNT];
+  // last settings payload per read command, base for read-modify-write
+  std::map<uint8_t, std::vector<uint8_t>> setting_payloads;
   uint32_t errors{0};
   bool has_settings{false};
   uint8_t next_setting_command{0};
@@ -74,6 +94,14 @@ class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
   void set_flow_control_pin(GPIOPin *pin) { this->flow_control_pin_ = pin; }
 
   void add_sensor(uint8_t address, uint8_t type, sensor::Sensor *sens);
+  void add_setting_listener(uint8_t address, uint8_t index, SettingListener listener);
+  void add_switch_listener(uint8_t address, uint8_t type, SwitchListener listener);
+
+  // Writes one setting (index in SETTING_FIELDS, value in display units) to a pack.
+  // The rest of that settings group is taken from the last read, so the group must
+  // have been read once. Returns false when the write cannot be queued.
+  bool write_setting(uint8_t address, uint8_t index, float value);
+  bool write_switch(uint8_t address, uint8_t type, bool on);
 
   void setup() override;
   void update() override;
@@ -85,6 +113,9 @@ class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
   struct Request {
     uint8_t address;
     uint8_t cid2;
+    bool write{false};
+    std::vector<uint8_t> info{};   // write payload (reads build their own INFO)
+    uint8_t reread_cid2{0};        // read issued after a successful write
   };
 
   PacePack *get_pack_(uint8_t address);
@@ -95,6 +126,8 @@ class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
   void handle_status_(PacePack *pack, const uint8_t *info, size_t len);
   void handle_setting_(PacePack *pack, uint8_t cid2, const uint8_t *info, size_t len);
   void publish_(PacePack *pack, uint8_t type, float value);
+  void publish_switch_(PacePack *pack, uint8_t type, bool on);
+  void queue_write_(const Request &req);
 
   uint8_t protocol_version_{0x25};
   uint32_t request_throttle_{100};
@@ -104,7 +137,7 @@ class PacePaceicComponent : public PollingComponent, public uart::UARTDevice {
   std::vector<PacePack *> packs_;
   std::vector<Request> queue_;
   bool waiting_{false};
-  Request current_{0, 0};
+  Request current_{};
   uint32_t last_send_{0};
   uint32_t last_activity_{0};
   std::vector<uint8_t> rx_;

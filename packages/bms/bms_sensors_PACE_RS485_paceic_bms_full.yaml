@@ -126,43 +126,6 @@ binary_sensor:
       if (std::isnan(v)) return {};
       return ((uint16_t) v) != 0;
 
-  # Configuration status (0x25) : switches as set in PbmsTools
-  - platform: template
-    device_id: bms_${bms_id}
-    name: "setting buzzer alarm"
-    entity_category: diagnostic
-    lambda: |-
-      const float v = id(bms${bms_id}_configuration_status_value).state;
-      if (std::isnan(v)) return {};
-      return ((uint8_t) v & 0x01) != 0;
-
-  - platform: template
-    device_id: bms_${bms_id}
-    name: "setting LED alarm"
-    entity_category: diagnostic
-    lambda: |-
-      const float v = id(bms${bms_id}_configuration_status_value).state;
-      if (std::isnan(v)) return {};
-      return ((uint8_t) v & 0x20) != 0;
-
-  - platform: template
-    device_id: bms_${bms_id}
-    name: "setting charge current limiter"
-    entity_category: diagnostic
-    lambda: |-
-      const float v = id(bms${bms_id}_configuration_status_value).state;
-      if (std::isnan(v)) return {};
-      return ((uint8_t) v & 0x10) != 0;
-
-  - platform: template
-    device_id: bms_${bms_id}
-    name: "setting charge current limiter low gear"
-    entity_category: diagnostic
-    lambda: |-
-      const float v = id(bms${bms_id}_configuration_status_value).state;
-      if (std::isnan(v)) return {};
-      return ((uint8_t) v & 0x08) != 0;
-
 # +--------------------------------------+
 # | BMS values (pace_paceic component)   |
 # +--------------------------------------+
@@ -358,7 +321,113 @@ sensor:
   # | Calculated sensors                   |
   # +--------------------------------------+
 
-    # Pack settings (read only, refreshed one group per poll cycle)
+  # Charging Power
+  - platform: template
+    name: "charging power"
+    id: bms${bms_id}_charging_power
+    device_id: bms_${bms_id}
+    update_interval: ${bms_update_interval}
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    lambda: |-
+      if (id(bms${bms_id}_power).state > 0)
+        return id(bms${bms_id}_power).state;
+      else return 0;
+
+  # Discharging Power
+  - platform: template
+    name: "discharging power"
+    id: bms${bms_id}_discharging_power
+    device_id: bms_${bms_id}
+    update_interval: ${bms_update_interval}
+    unit_of_measurement: 'W'
+    device_class: power
+    state_class: measurement
+    accuracy_decimals: 0
+    lambda: |-
+      if (id(bms${bms_id}_power).state <= 0)
+        return (id(bms${bms_id}_power).state * -1); // Must be positive energy
+      else return 0;
+
+  # Charging cycle capacity
+  - platform: template
+    id: bms${bms_id}_cycle_capacity_raw
+    device_id: bms_${bms_id}
+    update_interval: ${bms_update_interval}
+    unit_of_measurement: Ah
+    state_class: total
+    icon: mdi:car-battery
+    accuracy_decimals: 0
+    filters:
+      - or:
+        - throttle: 10s
+        - delta: 1
+    lambda: return id(bms${bms_id}_charging_cycles_raw).state * id(bms${bms_id}_battery_capacity).state;
+
+  # +--------------------------------------+
+  # | YamBMS Errors Bitmask (16bit)        |
+  # +--------------------------------------+
+  # PACE 0x25 protection flags 1 :
+  #   bit 0 cell high V -> 0x0002, bit 1 cell low V -> 0x0004, bit 2 pack high V -> 0x0002,
+  #   bit 3 pack low V -> 0x0004, bit 4 charge current -> 0x0100, bit 5 discharge current -> 0x0080,
+  #   bit 6 short circuit -> 0x0400, bit 7 charger high V -> 0x0002
+  # PACE 0x25 protection flags 2 :
+  #   bit 0 charge high temp -> 0x0020, bit 1 discharge high temp -> 0x0008,
+  #   bit 2 charge low temp -> 0x0040, bit 3 discharge low temp -> 0x0010,
+  #   bit 4 MOSFET high temp -> 0x0008, bit 5 ambient high temp -> 0x0008,
+  #   bit 6 ambient low temp -> 0x0010, bit 7 "fully" (normal full charge, ignored)
+  # PACE 0x25 fault flags : any bit -> 0x0800 (BMS internal alarm)
+  - platform: template
+    id: bms${bms_id}_yambms_errors_bitmask
+    device_id: bms_${bms_id}
+    name: "YamBMS Errors Bitmask"
+    update_interval: ${bms_update_interval}
+    accuracy_decimals: 0
+    icon: mdi:alert-circle-outline
+    filters:
+      - or:
+        - throttle: 10s
+        - delta: 1
+    lambda: |-
+      const float p1f = id(bms${bms_id}_protection_status_value_1).state;
+      const float p2f = id(bms${bms_id}_protection_status_value_2).state;
+      const float ff = id(bms${bms_id}_fault_status_value).state;
+      const uint8_t p1 = std::isnan(p1f) ? 0 : (uint8_t) p1f;
+      const uint8_t p2 = std::isnan(p2f) ? 0 : (uint8_t) p2f;
+      const uint8_t f = std::isnan(ff) ? 0 : (uint8_t) ff;
+      uint16_t mask = 0;
+      if (p1 & 0x01) mask |= 0x0002;
+      if (p1 & 0x02) mask |= 0x0004;
+      if (p1 & 0x04) mask |= 0x0002;
+      if (p1 & 0x08) mask |= 0x0004;
+      if (p1 & 0x10) mask |= 0x0100;
+      if (p1 & 0x20) mask |= 0x0080;
+      if (p1 & 0x40) mask |= 0x0400;
+      if (p1 & 0x80) mask |= 0x0002;
+      if (p2 & 0x01) mask |= 0x0020;
+      if (p2 & 0x02) mask |= 0x0008;
+      if (p2 & 0x04) mask |= 0x0040;
+      if (p2 & 0x08) mask |= 0x0010;
+      if (p2 & 0x10) mask |= 0x0008;
+      if (p2 & 0x20) mask |= 0x0008;
+      if (p2 & 0x40) mask |= 0x0010;
+      if (f != 0) mask |= 0x0800;
+      return mask;
+
+# +--------------------------------------+
+# | Settings used by YamBMS              |
+# +--------------------------------------+
+# The YamBMS limits below are adjustable numbers (restored after reboot),
+# set them to match the pack settings.
+
+number:
+  # Pack settings : read from the pack (one group per poll cycle), a change is
+  # written to the pack and read back. Limits are the PbmsTools ones.
+  - platform: pace_paceic
+    pace_paceic_id: pace_paceic_bus
+    address: ${pace_address}
     cell_ov_alarm:
       device_id: bms_${bms_id}
       name: "setting cell overvoltage alarm"
@@ -519,109 +588,6 @@ sensor:
       device_id: bms_${bms_id}
       name: "setting environment overtemperature release"
 
-  # Charging Power
-  - platform: template
-    name: "charging power"
-    id: bms${bms_id}_charging_power
-    device_id: bms_${bms_id}
-    update_interval: ${bms_update_interval}
-    unit_of_measurement: 'W'
-    device_class: power
-    state_class: measurement
-    accuracy_decimals: 0
-    lambda: |-
-      if (id(bms${bms_id}_power).state > 0)
-        return id(bms${bms_id}_power).state;
-      else return 0;
-
-  # Discharging Power
-  - platform: template
-    name: "discharging power"
-    id: bms${bms_id}_discharging_power
-    device_id: bms_${bms_id}
-    update_interval: ${bms_update_interval}
-    unit_of_measurement: 'W'
-    device_class: power
-    state_class: measurement
-    accuracy_decimals: 0
-    lambda: |-
-      if (id(bms${bms_id}_power).state <= 0)
-        return (id(bms${bms_id}_power).state * -1); // Must be positive energy
-      else return 0;
-
-  # Charging cycle capacity
-  - platform: template
-    id: bms${bms_id}_cycle_capacity_raw
-    device_id: bms_${bms_id}
-    update_interval: ${bms_update_interval}
-    unit_of_measurement: Ah
-    state_class: total
-    icon: mdi:car-battery
-    accuracy_decimals: 0
-    filters:
-      - or:
-        - throttle: 10s
-        - delta: 1
-    lambda: return id(bms${bms_id}_charging_cycles_raw).state * id(bms${bms_id}_battery_capacity).state;
-
-  # +--------------------------------------+
-  # | YamBMS Errors Bitmask (16bit)        |
-  # +--------------------------------------+
-  # PACE 0x25 protection flags 1 :
-  #   bit 0 cell high V -> 0x0002, bit 1 cell low V -> 0x0004, bit 2 pack high V -> 0x0002,
-  #   bit 3 pack low V -> 0x0004, bit 4 charge current -> 0x0100, bit 5 discharge current -> 0x0080,
-  #   bit 6 short circuit -> 0x0400, bit 7 charger high V -> 0x0002
-  # PACE 0x25 protection flags 2 :
-  #   bit 0 charge high temp -> 0x0020, bit 1 discharge high temp -> 0x0008,
-  #   bit 2 charge low temp -> 0x0040, bit 3 discharge low temp -> 0x0010,
-  #   bit 4 MOSFET high temp -> 0x0008, bit 5 ambient high temp -> 0x0008,
-  #   bit 6 ambient low temp -> 0x0010, bit 7 "fully" (normal full charge, ignored)
-  # PACE 0x25 fault flags : any bit -> 0x0800 (BMS internal alarm)
-  - platform: template
-    id: bms${bms_id}_yambms_errors_bitmask
-    device_id: bms_${bms_id}
-    name: "YamBMS Errors Bitmask"
-    update_interval: ${bms_update_interval}
-    accuracy_decimals: 0
-    icon: mdi:alert-circle-outline
-    filters:
-      - or:
-        - throttle: 10s
-        - delta: 1
-    lambda: |-
-      const float p1f = id(bms${bms_id}_protection_status_value_1).state;
-      const float p2f = id(bms${bms_id}_protection_status_value_2).state;
-      const float ff = id(bms${bms_id}_fault_status_value).state;
-      const uint8_t p1 = std::isnan(p1f) ? 0 : (uint8_t) p1f;
-      const uint8_t p2 = std::isnan(p2f) ? 0 : (uint8_t) p2f;
-      const uint8_t f = std::isnan(ff) ? 0 : (uint8_t) ff;
-      uint16_t mask = 0;
-      if (p1 & 0x01) mask |= 0x0002;
-      if (p1 & 0x02) mask |= 0x0004;
-      if (p1 & 0x04) mask |= 0x0002;
-      if (p1 & 0x08) mask |= 0x0004;
-      if (p1 & 0x10) mask |= 0x0100;
-      if (p1 & 0x20) mask |= 0x0080;
-      if (p1 & 0x40) mask |= 0x0400;
-      if (p1 & 0x80) mask |= 0x0002;
-      if (p2 & 0x01) mask |= 0x0020;
-      if (p2 & 0x02) mask |= 0x0008;
-      if (p2 & 0x04) mask |= 0x0040;
-      if (p2 & 0x08) mask |= 0x0010;
-      if (p2 & 0x10) mask |= 0x0008;
-      if (p2 & 0x20) mask |= 0x0008;
-      if (p2 & 0x40) mask |= 0x0010;
-      if (f != 0) mask |= 0x0800;
-      return mask;
-
-# +--------------------------------------+
-# | Settings used by YamBMS              |
-# +--------------------------------------+
-# Slave packs cannot report their protection settings over the master,
-# so these are adjustable numbers (restored after reboot), set them to
-# match the values shown in PbmsTools.
-
-number:
   - platform: template
     id: bms${bms_id}_cell_ovp
     device_id: bms_${bms_id}
@@ -691,6 +657,33 @@ number:
     step: 1
     unit_of_measurement: A
     mode: box
+
+# +--------------------------------------+
+# | Pack switches (written to the pack)  |
+# +--------------------------------------+
+
+switch:
+  - platform: pace_paceic
+    pace_paceic_id: pace_paceic_bus
+    address: ${pace_address}
+    charging:
+      device_id: bms_${bms_id}
+      name: "charge switch"
+    discharging:
+      device_id: bms_${bms_id}
+      name: "discharge switch"
+    buzzer_alarm:
+      device_id: bms_${bms_id}
+      name: "setting buzzer alarm"
+    led_alarm:
+      device_id: bms_${bms_id}
+      name: "setting LED alarm"
+    charge_current_limiter:
+      device_id: bms_${bms_id}
+      name: "setting charge current limiter"
+    charge_current_limiter_low_gear:
+      device_id: bms_${bms_id}
+      name: "setting charge current limiter low gear"
 
 # +--------------------------------------+
 # | Status text (same names as the       |

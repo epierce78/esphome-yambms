@@ -19,7 +19,7 @@ from esphome.const import (
 )
 
 from .. import CONF_PACE_PACEIC_ID, PACE_PACEIC_COMPONENT_SCHEMA
-from .settings import SETTINGS
+from ..settings import SETTINGS
 
 DEPENDENCIES = ["pace_paceic"]
 
@@ -120,7 +120,7 @@ for i in range(1, MAX_TEMPS + 1):
     )
 
 # Pack settings, read only, order must match pace_paceic_settings.h
-for key, unit, decimals, device_class in SETTINGS:
+for key, unit, decimals, device_class, *_ in SETTINGS:
     extra = {"device_class": device_class} if device_class else {}
     SENSORS[key] = sensor.sensor_schema(
         unit_of_measurement=unit,

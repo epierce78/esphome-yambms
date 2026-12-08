@@ -1,8 +1,9 @@
 #pragma once
 
-// PACE paceic 0x25 settings ("Parameter Setting" page of PbmsTools), read only.
+// PACE paceic 0x25 settings ("Parameter Setting" page of PbmsTools), read and written.
 // One entry per value : command (CID2), byte offset in the payload, size, decoding.
 
+#include <cstddef>
 #include <cstdint>
 
 namespace esphome {
@@ -84,6 +85,25 @@ static const SettingField SETTING_FIELDS[SETTING_COUNT] = {
 
 static const uint8_t SETTING_COMMAND_COUNT = 15;
 static const uint8_t SETTING_COMMANDS[SETTING_COMMAND_COUNT] = {0xD1, 0xD5, 0xD3, 0xD7, 0xD9, 0xDB, 0xE3, 0xE5, 0xB6, 0xA0, 0xAF, 0xDD, 0xDF, 0xE1, 0xE7};
+
+// Write command for each settings read command
+static inline uint8_t setting_write_cid2(uint8_t read_cid2) {
+  switch (read_cid2) {
+    case 0xB6:
+      return 0xB5;
+    case 0xA0:
+      return 0xA8;
+    case 0xAF:
+      return 0xAE;
+    default:
+      return read_cid2 - 1;  // D1->D0, D3->D2, ... E7->E6
+  }
+}
+
+// Write payload length when it differs from the read (0xE3 answers 6 bytes, takes 3)
+static inline size_t setting_write_length(uint8_t read_cid2, size_t read_length) {
+  return read_cid2 == 0xE3 && read_length > 3 ? 3 : read_length;
+}
 
 }  // namespace pace_paceic
 }  // namespace esphome

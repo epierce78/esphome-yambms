@@ -14,7 +14,25 @@ static const char *const TAG = "pace_paceic";
 static const uint8_t CID1_BATTERY = 0x46;
 static const uint8_t CID2_ANALOG = 0x42;
 static const uint8_t CID2_STATUS = 0x44;
+static const uint8_t CID2_SWITCH = 0x99;
+static const uint8_t CID2_CHARGE_MOSFET = 0x9A;
+static const uint8_t CID2_DISCHARGE_MOSFET = 0x9B;
 static const size_t RX_MAX = 512;
+
+// Switch commands : CID2 and INFO byte for on / off
+struct SwitchCommand {
+  uint8_t cid2;
+  uint8_t on;
+  uint8_t off;
+};
+static const SwitchCommand SWITCH_COMMANDS[SWITCH_COUNT] = {
+    {CID2_SWITCH, 0x0C, 0x0D},           // buzzer alarm
+    {CID2_SWITCH, 0x07, 0x06},           // LED alarm
+    {CID2_SWITCH, 0x0B, 0x0A},           // charge current limiter
+    {CID2_SWITCH, 0x09, 0x08},           // limiter low gear (off = high gear)
+    {CID2_CHARGE_MOSFET, 0x01, 0x00},    // charge MOSFET
+    {CID2_DISCHARGE_MOSFET, 0x01, 0x00}, // discharge MOSFET
+};
 
 static int hex_nibble(uint8_t c) {
   if (c >= '0' && c <= '9')
@@ -66,6 +84,106 @@ void PacePaceicComponent::add_sensor(uint8_t address, uint8_t type, sensor::Sens
   pack->sensors[type] = sens;
   if (type >= SENSOR_SETTING_FIRST && type <= SENSOR_SETTING_LAST)
     pack->has_settings = true;
+}
+
+void PacePaceicComponent::add_setting_listener(uint8_t address, uint8_t index, SettingListener listener) {
+  if (index >= SETTING_COUNT)
+    return;
+  PacePack *pack = this->get_pack_(address);
+  pack->setting_listeners[index].push_back(std::move(listener));
+  pack->has_settings = true;
+}
+
+void PacePaceicComponent::add_switch_listener(uint8_t address, uint8_t type, SwitchListener listener) {
+  if (type >= SWITCH_COUNT)
+    return;
+  this->get_pack_(address)->switch_listeners[type].push_back(std::move(listener));
+}
+
+void PacePaceicComponent::queue_write_(const Request &req) {
+  // writes go ahead of the polling queue
+  this->queue_.insert(this->queue_.begin(), req);
+}
+
+bool PacePaceicComponent::write_setting(uint8_t address, uint8_t index, float value) {
+  if (index >= SETTING_COUNT)
+    return false;
+  PacePack *pack = this->get_pack_(address);
+  const SettingField &field = SETTING_FIELDS[index];
+  auto it = pack->setting_payloads.find(field.cid2);
+  if (it == pack->setting_payloads.end()) {
+    ESP_LOGW(TAG, "Pack %u: settings 0x%02X not read yet, write refused (try again in a minute)", address,
+             field.cid2);
+    return false;
+  }
+  std::vector<uint8_t> payload = it->second;
+  if (field.offset + field.size > payload.size())
+    return false;
+
+  float raw;
+  switch (field.decode) {
+    case DECODE_MILLI:
+      raw = value * 1000.0f;
+      break;
+    case DECODE_DECI:
+      raw = value * 10.0f;
+      break;
+    case DECODE_X25:
+      raw = value / 25.0f;
+      break;
+    case DECODE_NEG:
+      raw = std::fabs(value);
+      break;
+    case DECODE_TEMP:
+      raw = value * 10.0f + 2730.0f;
+      break;
+    default:
+      raw = value;
+      break;
+  }
+  long r = lroundf(raw);
+  long max = field.size == 2 ? 0xFFFF : 0xFF;
+  if (r < 0 || r > max) {
+    ESP_LOGW(TAG, "Pack %u: value %.3f out of range for setting %u, write refused", address, value, index);
+    return false;
+  }
+  if (field.size == 2) {
+    payload[field.offset] = (r >> 8) & 0xFF;
+    payload[field.offset + 1] = r & 0xFF;
+  } else {
+    payload[field.offset] = r & 0xFF;
+  }
+  // keep the cache in step so a second write to the same group does not undo this one
+  it->second = payload;
+
+  // discharge currents are read back negative but written as positive amps (PbmsTools)
+  for (uint8_t i = 0; i < SETTING_COUNT; i++) {
+    const SettingField &f = SETTING_FIELDS[i];
+    if (f.cid2 != field.cid2 || f.decode != DECODE_NEG || f.size != 2)
+      continue;
+    int16_t v = (int16_t) be16(payload.data() + f.offset);
+    uint16_t a = (uint16_t) (v < 0 ? -v : v);
+    payload[f.offset] = a >> 8;
+    payload[f.offset + 1] = a & 0xFF;
+  }
+  payload.resize(setting_write_length(field.cid2, payload.size()));
+
+  Request req{address, setting_write_cid2(field.cid2), true, payload, field.cid2};
+  ESP_LOGI(TAG, "Pack %u: writing setting %u = %.3f (command 0x%02X, payload %s)", address, index, value, req.cid2,
+           format_hex(payload).c_str());
+  this->queue_write_(req);
+  return true;
+}
+
+bool PacePaceicComponent::write_switch(uint8_t address, uint8_t type, bool on) {
+  if (type >= SWITCH_COUNT)
+    return false;
+  const SwitchCommand &cmd = SWITCH_COMMANDS[type];
+  Request req{address, cmd.cid2, true, {on ? cmd.on : cmd.off}, CID2_STATUS};
+  ESP_LOGI(TAG, "Pack %u: switch %u %s (command 0x%02X %02X)", address, type, on ? "ON" : "OFF", cmd.cid2,
+           req.info[0]);
+  this->queue_write_(req);
+  return true;
 }
 
 PacePack *PacePaceicComponent::get_pack_(uint8_t address) {
@@ -121,7 +239,11 @@ void PacePaceicComponent::send_request_(const Request &req) {
   append_hex(frame, req.address, 2);
   append_hex(frame, CID1_BATTERY, 2);
   append_hex(frame, req.cid2, 2);
-  if (req.cid2 == CID2_ANALOG || req.cid2 == CID2_STATUS) {
+  if (req.write) {
+    append_hex(frame, length_field(req.info.size() * 2), 4);
+    for (uint8_t b : req.info)
+      append_hex(frame, b, 2);
+  } else if (req.cid2 == CID2_ANALOG || req.cid2 == CID2_STATUS) {
     // INFO = pack address
     append_hex(frame, length_field(2), 4);
     append_hex(frame, req.address, 2);
@@ -239,6 +361,19 @@ void PacePaceicComponent::handle_frame_() {
     return;
   }
   PacePack *pack = this->get_pack_(this->current_.address);
+  if (this->current_.write) {
+    if (rtn != 0) {
+      pack->errors++;
+      ESP_LOGW(TAG, "Pack %u: write 0x%02X refused, RTN 0x%02X", pack->address, this->current_.cid2, rtn);
+    } else {
+      ESP_LOGI(TAG, "Pack %u: write 0x%02X accepted", pack->address, this->current_.cid2);
+    }
+    // read back so the entities show what the pack really holds
+    if (this->current_.reread_cid2 != 0)
+      this->queue_write_({pack->address, this->current_.reread_cid2});
+    this->finish_request_();
+    return;
+  }
   if (rtn != 0) {
     pack->errors++;
     ESP_LOGW(TAG, "Pack %u: request 0x%02X refused, RTN 0x%02X", pack->address, this->current_.cid2, rtn);
@@ -276,6 +411,15 @@ void PacePaceicComponent::publish_(PacePack *pack, uint8_t type, float value) {
   sensor::Sensor *s = pack->sensors[type];
   if (s != nullptr)
     s->publish_state(value);
+  if (type >= SENSOR_SETTING_FIRST && type <= SENSOR_SETTING_LAST) {
+    for (auto &listener : pack->setting_listeners[type - SENSOR_SETTING_FIRST])
+      listener(value);
+  }
+}
+
+void PacePaceicComponent::publish_switch_(PacePack *pack, uint8_t type, bool on) {
+  for (auto &listener : pack->switch_listeners[type])
+    listener(on);
 }
 
 // Analog information (0x42) payload :
@@ -398,11 +542,19 @@ void PacePaceicComponent::handle_status_(PacePack *pack, const uint8_t *p, size_
   this->publish_(pack, SENSOR_BALANCING_STATUS, be16(p + pos + 5));
   this->publish_(pack, SENSOR_WARNING_STATUS_1, p[pos + 7]);
   this->publish_(pack, SENSOR_WARNING_STATUS_2, p[pos + 8]);
+  const uint8_t system = p[pos + 2], configuration = p[pos + 3];
+  this->publish_switch_(pack, SWITCH_BUZZER, configuration & 0x01);
+  this->publish_switch_(pack, SWITCH_LED_ALARM, configuration & 0x20);
+  this->publish_switch_(pack, SWITCH_CHARGE_CURRENT_LIMITER, configuration & 0x10);
+  this->publish_switch_(pack, SWITCH_LOW_GEAR, configuration & 0x08);
+  this->publish_switch_(pack, SWITCH_CHARGE_MOSFET, system & 0x02);
+  this->publish_switch_(pack, SWITCH_DISCHARGE_MOSFET, system & 0x04);
 }
 
 // Settings payloads, layout in pace_paceic_settings.h
 void PacePaceicComponent::handle_setting_(PacePack *pack, uint8_t cid2, const uint8_t *p, size_t len) {
   ESP_LOGD(TAG, "Pack %u: settings 0x%02X payload %s", pack->address, cid2, format_hex(p, len).c_str());
+  pack->setting_payloads[cid2] = std::vector<uint8_t>(p, p + len);
   for (uint8_t i = 0; i < SETTING_COUNT; i++) {
     const SettingField &field = SETTING_FIELDS[i];
     if (field.cid2 != cid2)
