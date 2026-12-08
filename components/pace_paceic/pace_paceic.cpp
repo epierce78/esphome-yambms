@@ -324,8 +324,8 @@ void PacePaceicComponent::handle_analog_(PacePack *pack, const uint8_t *p, size_
     design = be16(p + pos) * 0.01f;
     pos += 2;
   }
-  if (user_defined != 2 && user_defined != 3)
-    ESP_LOGW(TAG, "Pack %u: unexpected capacity format %u, capacities may be wrong", pack->address, user_defined);
+  // User defined byte : 2 or 3 on most firmwares, 9 on P16S100A-41301 ; the layout is the same
+  ESP_LOGV(TAG, "Pack %u: user defined byte %u", pack->address, user_defined);
 
   this->publish_(pack, SENSOR_CELL_COUNT, cells);
   if (cells > 0) {
