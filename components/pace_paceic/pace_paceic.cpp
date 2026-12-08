@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
-#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome {
@@ -73,6 +73,18 @@ static uint16_t frame_checksum(const uint8_t *data, size_t len) {
   for (size_t i = 0; i < len; i++)
     sum += data[i];
   return (uint16_t) ((~sum + 1) & 0xFFFF);
+}
+
+// Payload bytes as hex text for the logs (no dependency on ESPHome string helpers)
+static std::string to_hex(const uint8_t *data, size_t len) {
+  static const char *const HEX_CHARS = "0123456789ABCDEF";
+  std::string out;
+  out.reserve(len * 2);
+  for (size_t i = 0; i < len; i++) {
+    out.push_back(HEX_CHARS[data[i] >> 4]);
+    out.push_back(HEX_CHARS[data[i] & 0x0F]);
+  }
+  return out;
 }
 
 static uint16_t be16(const uint8_t *p) { return (uint16_t(p[0]) << 8) | p[1]; }
@@ -170,7 +182,7 @@ bool PacePaceicComponent::write_setting(uint8_t address, uint8_t index, float va
 
   Request req{address, setting_write_cid2(field.cid2), true, payload, field.cid2};
   ESP_LOGI(TAG, "Pack %u: writing setting %u = %.3f (command 0x%02X, payload %s)", address, index, value, req.cid2,
-           format_hex(payload).c_str());
+           to_hex(payload.data(), payload.size()).c_str());
   this->queue_write_(req);
   return true;
 }
@@ -553,7 +565,7 @@ void PacePaceicComponent::handle_status_(PacePack *pack, const uint8_t *p, size_
 
 // Settings payloads, layout in pace_paceic_settings.h
 void PacePaceicComponent::handle_setting_(PacePack *pack, uint8_t cid2, const uint8_t *p, size_t len) {
-  ESP_LOGD(TAG, "Pack %u: settings 0x%02X payload %s", pack->address, cid2, format_hex(p, len).c_str());
+  ESP_LOGD(TAG, "Pack %u: settings 0x%02X payload %s", pack->address, cid2, to_hex(p, len).c_str());
   pack->setting_payloads[cid2] = std::vector<uint8_t>(p, p + len);
   for (uint8_t i = 0; i < SETTING_COUNT; i++) {
     const SettingField &field = SETTING_FIELDS[i];
